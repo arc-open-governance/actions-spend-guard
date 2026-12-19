@@ -1,38 +1,99 @@
 # Actions Spend Guard
 
-**Does your CI bill you for runs nobody needed?** This checker reads a repository's GitHub Actions workflow files and reports, pattern by pattern, whether the setup carries the spend exposure that produced December 2026's runaway Actions bills. It runs in one command, anywhere python3 runs, with no dependencies, no credentials, and no network.
+**Find the GitHub Actions workflows that keep billing for runs nobody needed, before the invoice arrives.**
 
-In December 2026 a DeepMind engineer's coding agents inadvertently triggered CI builds that charged $12,000 with more than $25,000 outstanding, and GitHub's own staff spent the following day publicly advising agent users to check their budgets and their workflow triggers. The money did not leak through exotic failures. It leaked through four ordinary workflow shapes, each one visible in the files themselves, each one readable before the invoice arrives. That reading is what this tool does.
+[![License: MIT-0](https://img.shields.io/badge/license-MIT--0-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/arc-open-governance/actions-spend-guard)](https://github.com/arc-open-governance/actions-spend-guard/releases)
+[![CI](https://github.com/arc-open-governance/actions-spend-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/arc-open-governance/actions-spend-guard/actions/workflows/ci.yml)
+[![Dependencies: 0](https://img.shields.io/badge/dependencies-0-blue)](scripts/actions_spend_guard.py)
 
-## Run it in one command
+Actions Spend Guard reads a repository's GitHub Actions workflow files and reports four spend patterns: superseded runs that keep billing, the same tree executed twice after a merge, burst fan-out with no concurrency group, and jobs with no file-level stop. It is one Python file, with no dependencies, no credentials, and no network.
+
+An [ARC Open Governance](https://arcopengovernance.org) instrument. **ARC · Autonomous Relational Computing.** *Intelligence proposes. Governance settles. Consequences become accountable.*
+
+## Copy-paste into your repository
+
+Save this as `.github/workflows/spend-guard.yml`:
+
+```yaml
+name: spend-guard
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: spend-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit workflow spend posture
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arc-open-governance/actions-spend-guard@v1
+        with:
+          path: .github/workflows
+          # First week in a new repository, report-only is a fair start:
+          # fail-on-finding: "false"
+```
+
+This workflow is written to pass the checker it runs. The step fails when the verdict is FAIL, unless you set `fail-on-finding: "false"`.
+
+## Or run it locally
 
 ```bash
-python3 scripts/actions_spend_guard.py .github/workflows
+git clone https://github.com/arc-open-governance/actions-spend-guard
+python3 actions-spend-guard/scripts/actions_spend_guard.py .github/workflows
 ```
 
-Or run it as a GitHub Action in the repository you want to guard:
+## What a finding looks like
+
+This workflow was written as a deliberately leaky example: a schedule every 15 minutes, `cancel-in-progress: false`, triggers on both `pull_request` and `push`, no `timeout-minutes`, and a `sleep 150`.
 
 ```yaml
-- uses: arc-open-governance/actions-spend-guard@v1
+name: watcher
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  push:
+  pull_request:
+concurrency:
+  group: watcher
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sleep 150
 ```
 
-The verdict prints in a form a person or a machine can take at face value:
+Real checker output for that file:
 
 ```
-ACTIONS-SPEND-GUARD: PASS 12 files
+FINDING A .github/workflows/watcher.yml concurrency present but cancel-in-progress is not true; superseded runs queue and still execute; schedule '7,22,37,52 * * * *' fires ~2880 runs/month
+FINDING B .github/workflows/watcher.yml triggers on pull_request and on push with no branch filter; the merged tree runs the full workflow a second time on push
+FINDING D .github/workflows/watcher.yml no timeout-minutes anywhere in the file; a stuck or looping job runs to GitHub's 360-minute default
+FINDING D .github/workflows/watcher.yml billed idle time: sleep 150 inside run steps; the runner bills while it waits
+FILE FAIL .github/workflows/watcher.yml (4 findings)
 ACTIONS-SPEND-GUARD: FAIL A .github/workflows/watcher.yml concurrency present but cancel-in-progress is not true; superseded runs queue and still execute; schedule '7,22,37,52 * * * *' fires ~2880 runs/month
+files checked: 1, files failing: 1
 ```
 
-Exit code 0 means every file passed, exit code 1 means at least one file carries at least one pattern, and exit code 2 means the checker itself could not run. The Action form fails the step on a FAIL verdict by default, because a guard that cannot fail the build is a report rather than a guard, and the December bills grew in exactly the gap between warnings existing and anything enforcing them. A report-only mode stands ready for the first week in a new repository, while the estate gets cleaned up:
+Exit code `0` means every file passed, `1` means at least one file has a finding, and `2` means the checker could not run.
 
-```yaml
-- uses: arc-open-governance/actions-spend-guard@v1
-  with:
-    path: .github/workflows
-    fail-on-finding: "false"
+A clean file prints:
+
+```
+FILE PASS .github/workflows/ci.yml
+ACTIONS-SPEND-GUARD: PASS 1 files
 ```
 
-Report-only mode still prints the honest verdict and still sets the outputs. It only declines to fail the step, and a usage error fails the step in every mode, because a misconfigured guard must never pass silently.
+## Why these patterns
+
+In December 2026 a DeepMind engineer's coding agents inadvertently triggered CI builds that charged $12,000 with more than $25,000 outstanding, and GitHub's own staff spent the following day publicly advising agent users to check their budgets and their workflow triggers. The money did not leak through exotic failures. It leaked through four ordinary workflow shapes, each one visible in the files themselves, each one readable before the invoice arrives. That reading is what this tool does.
 
 ## The receipts: we ran it on ourselves first
 
