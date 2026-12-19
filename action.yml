@@ -1,5 +1,5 @@
 name: "Actions Spend Guard"
-description: "Audit GitHub Actions workflow files for the four spend patterns behind runaway Actions bills: superseded runs that keep billing, the same tree executed twice after a merge, burst fan-out with no grouping, and jobs with no file-level stop."
+description: "Find the GitHub Actions workflow patterns behind runaway bills: superseded runs, double execution, fan-out, idle jobs."
 author: "ARC Open Governance"
 branding:
   icon: "shield"
