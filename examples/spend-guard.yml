@@ -1,0 +1,29 @@
+# Example consumer workflow: audit this repository's own workflow files
+# on every pull request, and fail the check when the verdict is FAIL.
+# Copy this file into your repository at .github/workflows/spend-guard.yml
+# and adjust the triggers to taste. The workflow itself is written to
+# pass the checker it runs.
+
+name: spend-guard
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: spend-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit workflow spend posture
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Actions Spend Guard
+        uses: arc-open-governance/actions-spend-guard@v1
+        with:
+          path: .github/workflows
+          # First week in a new repository, report-only is a fair start:
+          # fail-on-finding: "false"

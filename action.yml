@@ -1,0 +1,61 @@
+name: "Actions Spend Guard"
+description: "Audit GitHub Actions workflow files for the four spend patterns behind runaway Actions bills: superseded runs that keep billing, the same tree executed twice after a merge, burst fan-out with no grouping, and jobs with no file-level stop."
+author: "ARC Open Governance"
+branding:
+  icon: "shield"
+  color: "red"
+inputs:
+  path:
+    description: "Workflow files or directories to audit, space-separated. Directories are searched recursively for .yml and .yaml files."
+    required: false
+    default: ".github/workflows"
+  fail-on-finding:
+    description: "Fail the step when the verdict is FAIL. Set to false to run in report-only mode while you clean the estate up; the verdict and outputs still report FAIL honestly. A usage error (exit 2) fails the step in every mode, because a misconfigured guard must never pass silently."
+    required: false
+    default: "true"
+outputs:
+  verdict:
+    description: "The estate verdict, PASS or FAIL."
+    value: ${{ steps.audit.outputs.verdict }}
+  files-checked:
+    description: "How many workflow files the checker read."
+    value: ${{ steps.audit.outputs.files_checked }}
+  files-failing:
+    description: "How many workflow files carry at least one finding."
+    value: ${{ steps.audit.outputs.files_failing }}
+runs:
+  using: "composite"
+  steps:
+    - id: audit
+      shell: bash
+      run: |
+        set +e
+        python3 "${{ github.action_path }}/scripts/actions_spend_guard.py" ${{ inputs.path }} > spend-guard-output.txt 2>&1
+        code=$?
+        cat spend-guard-output.txt
+        {
+          echo "## Actions Spend Guard"
+          echo
+          echo '```'
+          cat spend-guard-output.txt
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        if [ "$code" -eq 0 ]; then
+          echo "verdict=PASS" >> "$GITHUB_OUTPUT"
+          echo "files_checked=$(grep -oE 'PASS [0-9]+ files' spend-guard-output.txt | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+          echo "files_failing=0" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        if [ "$code" -eq 1 ]; then
+          echo "verdict=FAIL" >> "$GITHUB_OUTPUT"
+          echo "files_checked=$(grep -oE 'files checked: [0-9]+' spend-guard-output.txt | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+          echo "files_failing=$(grep -oE 'files failing: [0-9]+' spend-guard-output.txt | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.fail-on-finding }}" = "true" ]; then
+            echo "Spend Guard verdict is FAIL and fail-on-finding is true, so this step fails. Set fail-on-finding to false to run report-only."
+            exit 1
+          fi
+          echo "Spend Guard verdict is FAIL; fail-on-finding is false, so this step passes in report-only mode."
+          exit 0
+        fi
+        echo "Spend Guard could not run (checker exit $code). A guard that cannot run must not pass silently."
+        exit "$code"
