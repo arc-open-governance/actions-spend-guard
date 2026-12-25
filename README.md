@@ -49,6 +49,21 @@ git clone https://github.com/arc-open-governance/actions-spend-guard
 python3 actions-spend-guard/scripts/actions_spend_guard.py .github/workflows
 ```
 
+### Export findings for code scanning
+
+Run from the repository root to keep workflow paths relative to the checkout.
+Files outside that directory use absolute file URIs.
+
+```bash
+python3 actions-spend-guard/scripts/actions_spend_guard.py --format sarif .github/workflows > spend.sarif
+```
+
+The report contains one SARIF 2.1.0 rule per pattern (A–D) and one result
+per finding, with the workflow file and the original evidence. A clean scan
+has an empty results list. The exit codes stay the same. If you upload the
+report in CI, allow the upload step to run after exit 1 (findings). Exit 2
+means a usage error. Omit the flag for the usual text and verdict lines.
+
 ## What a finding looks like
 
 This workflow was written as a deliberately leaky example: a schedule every 15 minutes, `cancel-in-progress: false`, triggers on both `pull_request` and `push`, no `timeout-minutes`, and a `sleep 150`.

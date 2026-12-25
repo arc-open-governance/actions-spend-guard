@@ -33,12 +33,13 @@ gone):
      budget, which is a settings page, not a property of the run.
 
 Usage:
-  python3 actions_spend_guard.py <path> [<path> ...]
+  python3 actions_spend_guard.py [--format sarif] <path> [<path> ...]
   Paths may be workflow files or directories (searched recursively
   for .yml/.yaml). Exit code 0 when every file passes, 1 when any
   file fails a check, 2 on usage error.
 
-Output: one line per finding, then one verdict line per file, then a
+With --format sarif, stdout contains a single SARIF 2.1.0 document.
+Default output: one line per finding, then one verdict line per file, then a
 single estate verdict in the form
 
   ACTIONS-SPEND-GUARD: PASS <files-checked>
@@ -52,9 +53,13 @@ stop-spending option is ticked, actual billed minutes) is outside
 this checker's reach and is named as such in the skill's Limits.
 """
 
+import argparse
+import json
 import os
 import re
 import sys
+from pathlib import Path
+from urllib.parse import quote
 
 DEFAULT_BRANCHES = ("main", "master")
 
@@ -270,14 +275,69 @@ def collect(paths):
     return sorted(files)
 
 
+def sarif_report(files):
+    rules = [
+        {"id": pattern, "shortDescription": {"text": description}}
+        for pattern, description in [
+            ("A", "Superseded runs keep billing"),
+            ("B", "Double execution after merge"),
+            ("C", "Burst fan-out"),
+            ("D", "No file-level stop"),
+        ]
+    ]
+    results = []
+    root = Path.cwd()
+    for path in files:
+        findings = audit_file(path)
+        if not findings:
+            continue
+        resolved = Path(path).resolve()
+        try:
+            relative = resolved.relative_to(root)
+        except ValueError:
+            artifact = {"uri": resolved.as_uri()}
+        else:
+            artifact = {"uri": quote(relative.as_posix()), "uriBaseId": "%SRCROOT%"}
+        for pattern, evidence in findings:
+            results.append({
+                "ruleId": pattern,
+                "message": {"text": evidence},
+                "locations": [{"physicalLocation": {"artifactLocation": artifact}}],
+            })
+    return {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {"name": "Actions Spend Guard", "rules": rules}},
+            "originalUriBaseIds": {"%SRCROOT%": {"description": {"text": "Repository root"}}},
+            "results": results,
+        }],
+    }
+
+
 def main(argv):
     if len(argv) < 2:
         print(__doc__.splitlines()[0])
         print("usage: actions_spend_guard.py <file-or-dir> [...]")
         return 2
-    files = collect(argv[1:])
+    paths = argv[1:]
+    output_format = "text"
+    if any(arg == "--format" or arg.startswith("--format=") for arg in paths):
+        parser = argparse.ArgumentParser(prog=argv[0], allow_abbrev=False)
+        parser.add_argument("--format", choices=("text", "sarif"))
+        parser.add_argument("paths", nargs="+")
+        try:
+            args = parser.parse_args(paths)
+        except SystemExit as exc:
+            return exc.code
+        paths, output_format = args.paths, args.format
+    files = collect(paths)
     if files is None:
         return 2
+    if output_format == "sarif":
+        report = sarif_report(files)
+        print(json.dumps(report, indent=2))
+        return int(bool(report["runs"][0]["results"]))
     failed = 0
     first_fail = None
     for f in files:
