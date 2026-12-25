@@ -10,11 +10,14 @@ and no checkout of any real repository. Run it with:
 
 import importlib.util
 import io
+import json
 import os
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from urllib.parse import quote
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "..", "scripts", "actions_spend_guard.py")
@@ -211,6 +214,51 @@ class PatternTests(unittest.TestCase):
 
     def test_d_short_poll_sleep_is_not_a_finding(self):
         self.assertEqual(patterns_for(POLL_SLEEP_ONLY), [])
+
+
+class SarifTests(unittest.TestCase):
+    def test_results_preserve_paths_evidence_and_repeated_findings(self):
+        with tempfile.TemporaryDirectory(dir=".") as td:
+            paths = []
+            for name, workflow in [("a #1.yml", DOUBLE_EXECUTION),
+                                   ("b%.yaml", NO_STOP_WITH_SLEEP),
+                                   ("burst.yml", BURST_CLOSE_SWEEP + "    timeout-minutes: 10\n"),
+                                   ("clean.yml", CLEAN)]:
+                path = Path(td) / name
+                path.write_text(workflow, encoding="utf-8")
+                paths.append(path)
+            expected = [(pattern, evidence, quote(path.resolve().relative_to(Path.cwd()).as_posix()))
+                        for path in paths for pattern, evidence in guard.audit_file(path)]
+            code, out = run_main(["--format", "sarif", td])
+        self.assertEqual(code, 1)
+        report = json.loads(out)
+        self.assertEqual(report["version"], "2.1.0")
+        run, = report["runs"]
+        rules = run["tool"]["driver"]["rules"]
+        self.assertEqual([rule["id"] for rule in rules], list("ABCD"))
+        actual = []
+        for result in run["results"]:
+            location, = result["locations"]
+            artifact = location["physicalLocation"]["artifactLocation"]
+            actual.append((result["ruleId"], result["message"]["text"], artifact["uri"]))
+        self.assertEqual(actual, expected)
+        self.assertEqual({pattern for pattern, _, _ in actual}, set("ABCD"))
+        self.assertEqual([pattern for pattern, _, _ in actual].count("D"), 2)
+
+    def test_clean_sarif_and_unchanged_text(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "clean.yml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(CLEAN)
+            code, out = run_main([path, "--format", "sarif"])
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out)["runs"][0]["results"], [])
+            self.assertEqual(run_main([path]), (0, "FILE PASS %s\nACTIONS-SPEND-GUARD: PASS 1 files\n" % path))
+
+    def test_invalid_format_or_missing_input_is_a_usage_error(self):
+        for args in [["--format", "xml", "."], ["--format"], ["--format", "sarif"]]:
+            with self.subTest(args=args), redirect_stderr(io.StringIO()):
+                self.assertEqual(run_main(args), (2, ""))
 
 
 class VerdictFormTests(unittest.TestCase):
