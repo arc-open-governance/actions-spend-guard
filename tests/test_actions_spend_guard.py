@@ -148,6 +148,24 @@ jobs:
       - run: sleep 5
 """
 
+BOTH_JOBS_COVERED = """name: jobs
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo build
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - run: echo deploy
+"""
+
+ONE_JOB_UNCOVERED = BOTH_JOBS_COVERED.replace("    timeout-minutes: 20\n", "")
+NEITHER_JOB_COVERED = ONE_JOB_UNCOVERED.replace("    timeout-minutes: 10\n", "")
+
 
 def patterns_for(text):
     with tempfile.TemporaryDirectory() as td:
@@ -211,6 +229,81 @@ class PatternTests(unittest.TestCase):
 
     def test_d_short_poll_sleep_is_not_a_finding(self):
         self.assertEqual(patterns_for(POLL_SLEEP_ONLY), [])
+
+
+class JobTimeoutTests(unittest.TestCase):
+    def d_findings(self, text):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "wf.yml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            return [e for p, e in guard.audit_file(path) if p == "D"]
+
+    def test_both_jobs_have_timeouts(self):
+        self.assertEqual(self.d_findings(BOTH_JOBS_COVERED), [])
+
+    def test_one_job_cannot_cover_another(self):
+        findings = self.d_findings(ONE_JOB_UNCOVERED)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("deploy", findings[0])
+        self.assertNotIn("build", findings[0])
+
+    def test_each_uncovered_job_is_named(self):
+        findings = self.d_findings(NEITHER_JOB_COVERED)
+        self.assertEqual(len(findings), 2)
+        self.assertIn("build", findings[0])
+        self.assertIn("deploy", findings[1])
+
+    def test_timeout_in_a_comment_does_not_cover_a_job(self):
+        text = ONE_JOB_UNCOVERED.replace(
+            "  deploy:\n", "  deploy:\n    # timeout-minutes: 20\n"
+        )
+        self.assertEqual(len(self.d_findings(text)), 1)
+
+    def test_step_timeout_does_not_cover_a_job(self):
+        text = ONE_JOB_UNCOVERED.replace(
+            "      - run: echo deploy\n",
+            "      - run: echo deploy\n        timeout-minutes: 1\n",
+        )
+        self.assertEqual(len(self.d_findings(text)), 1)
+
+    def test_timeout_text_in_a_run_block_does_not_cover_a_job(self):
+        text = ONE_JOB_UNCOVERED.replace(
+            "      - run: echo deploy\n",
+            "      - run: |\n          echo 'timeout-minutes: 20'\n",
+        )
+        self.assertEqual(len(self.d_findings(text)), 1)
+
+    def test_nested_mapping_timeout_does_not_cover_a_job(self):
+        text = ONE_JOB_UNCOVERED.replace(
+            "  deploy:\n", "  deploy:\n    env:\n      timeout-minutes: 20\n"
+        )
+        self.assertEqual(len(self.d_findings(text)), 1)
+
+    def test_quoted_keys_and_alternate_indentation(self):
+        text = ONE_JOB_UNCOVERED.replace("jobs:", "'jobs':")
+        text = text.replace("  build:", "  'build':").replace("  deploy:", '  "deploy":')
+        text = text.replace("    timeout-minutes:", "    'timeout-minutes':")
+        text = "\n".join("  " + line if line.startswith(" ") else line
+                         for line in text.splitlines())
+        findings = self.d_findings(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("deploy", findings[0])
+
+    def test_timeout_outside_jobs_does_not_cover_a_job(self):
+        text = ONE_JOB_UNCOVERED + "env:\n  timeout-minutes: 20\n"
+        self.assertEqual(len(self.d_findings(text)), 1)
+
+    def test_cli_reports_the_uncovered_job(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "wf.yml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(ONE_JOB_UNCOVERED)
+            code, out = run_main([path])
+        self.assertEqual(code, 1)
+        self.assertIn("FINDING D", out)
+        self.assertIn("deploy", out)
+        self.assertIn("files checked: 1, files failing: 1", out)
 
 
 class VerdictFormTests(unittest.TestCase):

@@ -75,7 +75,7 @@ Real checker output for that file:
 ```
 FINDING A .github/workflows/watcher.yml concurrency present but cancel-in-progress is not true; superseded runs queue and still execute; schedule '7,22,37,52 * * * *' fires ~2880 runs/month
 FINDING B .github/workflows/watcher.yml triggers on pull_request and on push with no branch filter; the merged tree runs the full workflow a second time on push
-FINDING D .github/workflows/watcher.yml no timeout-minutes anywhere in the file; a stuck or looping job runs to GitHub's 360-minute default
+FINDING D .github/workflows/watcher.yml job 'watch' has no timeout-minutes; a stuck or looping job runs to GitHub's 360-minute default
 FINDING D .github/workflows/watcher.yml billed idle time: sleep 150 inside run steps; the runner bills while it waits
 FILE FAIL .github/workflows/watcher.yml (4 findings)
 ACTIONS-SPEND-GUARD: FAIL A .github/workflows/watcher.yml concurrency present but cancel-in-progress is not true; superseded runs queue and still execute; schedule '7,22,37,52 * * * *' fires ~2880 runs/month
@@ -122,7 +122,9 @@ A pull-request workflow with no concurrency grouping starts an independent full 
 
 ### D. No file-level stop
 
-Two facts a workflow file itself controls. A job with no `timeout-minutes` runs to GitHub's default of 360 minutes when it hangs, loops, or waits on something that will never arrive. And a `sleep` step of thirty seconds or more inside a run block is billed idle time, purchased waiting. Shorter poll sleeps sit below the materiality floor and draw no finding.
+Two facts a workflow file itself controls. A job with no `timeout-minutes` runs to GitHub's default of 360 minutes when it hangs, loops, or waits on something that will never arrive. The checker reports each uncovered job by its ID: a timeout on another job, an individual step, or inside a comment or script does not cover it. And a `sleep` step of thirty seconds or more inside a run block is billed idle time, purchased waiting. Shorter poll sleeps sit below the materiality floor and draw no finding.
+
+Job attribution reads block-style `jobs` mappings by indentation; it does not evaluate YAML anchors, flow mappings or reusable workflow callees. The findings remain structural evidence, not a measurement of actual execution time.
 
 ## Action reference
 

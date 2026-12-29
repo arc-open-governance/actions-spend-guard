@@ -29,7 +29,9 @@ gone):
      The stop discipline a workflow file itself can carry: a job
      timeout (timeout-minutes; GitHub's default is 360 minutes per
      job) and no billed idle time (sleep steps inside run blocks).
-     A file with neither leaves runaway duration to the account
+     Each job needs its own timeout; a timeout on another job or
+     an individual step does not bound that job's total duration.
+     An unbounded job leaves runaway duration to the account
      budget, which is a settings page, not a property of the run.
 
 Usage:
@@ -129,6 +131,38 @@ def parse_triggers(text):
         if current is not None:
             triggers[current] += line + "\n"
     return triggers
+
+
+def parse_job_timeouts(text):
+    """Map block-style job IDs to the presence of a direct timeout key."""
+    timeouts = {}
+    jobs_indent = job_indent = field_indent = None
+    current = None
+    for raw in text.splitlines():
+        line = _strip_comment(raw)
+        if not line.strip():
+            continue
+        if jobs_indent is None:
+            if re.match(r"^(?:jobs|\"jobs\"|'jobs')\s*:\s*$", line):
+                jobs_indent = _indent(line)
+            continue
+        ind = _indent(line)
+        if ind <= jobs_indent:
+            break
+        key = re.match(r"^(['\"]?)([A-Za-z_][A-Za-z0-9_-]*)\1\s*:(.*)$", line.strip())
+        if key and (job_indent is None or ind == job_indent):
+            job_indent = ind
+            current = key.group(2)
+            timeouts[current] = False
+            field_indent = None
+        elif current is not None and ind > job_indent:
+            if field_indent is None:
+                field_indent = ind
+            # Nested step/env keys and script text cannot bound the whole job.
+            if (ind == field_indent and key and key.group(2) == "timeout-minutes"
+                    and key.group(3).strip()):
+                timeouts[current] = True
+    return timeouts
 
 
 def cron_runs_per_month(cron):
@@ -243,7 +277,12 @@ def audit_file(path):
             findings.append(("C", "pull_request workflow with no concurrency grouping; every PR event starts an independent full run, so a burst of PRs multiplies the cost linearly"))
 
     # --- D: no file-level stop ------------------------------------
-    if "timeout-minutes" not in text:
+    job_timeouts = parse_job_timeouts(text)
+    for job, has_timeout in job_timeouts.items():
+        if not has_timeout:
+            findings.append(("D", "job '%s' has no timeout-minutes; a stuck or looping job runs to GitHub's 360-minute default" % job))
+    if not job_timeouts and "timeout-minutes" not in text:
+        # Preserve the file-level fallback when no block-style jobs were found.
         findings.append(("D", "no timeout-minutes anywhere in the file; a stuck or looping job runs to GitHub's 360-minute default"))
     # Materiality floor: sub-30-second sleeps are poll loops, not
     # billed idle time of consequence; 30s and above is a wait the
