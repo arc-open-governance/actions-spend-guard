@@ -1,0 +1,14 @@
+# A single group lets a new scheduled run cancel a still-running predecessor.
+name: scheduled-maintenance
+on:
+  schedule:
+    - cron: "17 3 * * *"
+concurrency:
+  group: scheduled-maintenance
+  cancel-in-progress: true
+jobs:
+  maintain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: echo maintain

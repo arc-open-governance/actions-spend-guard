@@ -1,0 +1,13 @@
+# Group each PR's runs and cancel superseded work before starting another suite.
+name: pull-request-suite
+on:
+  pull_request:
+concurrency:
+  group: pr-suite-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo test

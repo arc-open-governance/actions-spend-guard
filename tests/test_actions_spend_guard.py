@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Test suite for scripts/actions_spend_guard.py.
 
-Every fixture is a synthetic workflow file written to a temporary
-directory, so the suite runs anywhere python3 does with no network
-and no checkout of any real repository. Run it with:
+Synthetic workflow cases use temporary files and the public fixtures/
+corpus, so the suite runs anywhere python3 does with no network and
+no checkout of any other repository. Run it with:
 
   python3 -m unittest discover -s tests -v
 """
@@ -245,6 +245,18 @@ class VerdictFormTests(unittest.TestCase):
         self.assertEqual(guard.cron_runs_per_month("7,22,37,52 * * * *"), 2880)
         self.assertEqual(guard.cron_runs_per_month("0 0 * * *"), 30)
         self.assertIsNone(guard.cron_runs_per_month("not a cron"))
+
+
+class PublicFixtureTests(unittest.TestCase):
+    def test_public_corpus_has_at_least_six_passing_workflows(self):
+        fixtures = os.path.join(HERE, "..", "fixtures")
+        self.assertTrue(os.path.isdir(fixtures), "the public corpus must exist")
+        files = guard.collect([fixtures])
+        # An empty directory also yields PASS, so enforce the promised coverage.
+        self.assertGreaterEqual(len(files), 6)
+        for path in files:
+            with self.subTest(fixture=os.path.basename(path)):
+                self.assertEqual(guard.audit_file(path), [])
 
 
 if __name__ == "__main__":
