@@ -1,0 +1,15 @@
+# Assume main is the default branch: merging there cannot trigger this push rule.
+name: develop-branch-ci
+on:
+  pull_request:
+  push:
+    branches: [develop]
+concurrency:
+  group: develop-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo test

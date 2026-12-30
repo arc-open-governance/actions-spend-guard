@@ -20,6 +20,8 @@ jobs:
           python-version: "3.x"
       - name: Run the test suite
         run: python3 -m unittest discover -s tests -v
+      - name: Check the public PASS corpus
+        run: python3 scripts/actions_spend_guard.py fixtures
       - name: Spend-guard this repository's own workflows
         uses: ./
         with:

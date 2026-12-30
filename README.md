@@ -49,6 +49,12 @@ git clone https://github.com/arc-open-governance/actions-spend-guard
 python3 actions-spend-guard/scripts/actions_spend_guard.py .github/workflows
 ```
 
+The [public PASS corpus](fixtures/README.md) contains six synthetic workflow
+shapes, including manual deploys, grouped PR suites and path-filtered
+housekeeping. From the repository root, run
+`python3 scripts/actions_spend_guard.py fixtures` to check them locally; CI
+checks the same directory on every pull request.
+
 ## What a finding looks like
 
 This workflow was written as a deliberately leaky example: a schedule every 15 minutes, `cancel-in-progress: false`, triggers on both `pull_request` and `push`, no `timeout-minutes`, and a `sleep 150`.

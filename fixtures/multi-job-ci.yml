@@ -1,0 +1,19 @@
+# Cancellation applies to the run; each runner job also has its own timeout.
+name: multi-job-ci
+on:
+  pull_request:
+concurrency:
+  group: multi-job-ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo lint
+  test:
+    needs: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: echo test
