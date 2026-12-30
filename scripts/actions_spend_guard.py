@@ -29,7 +29,7 @@ gone):
      The stop discipline a workflow file itself can carry: a job
      timeout (timeout-minutes; GitHub's default is 360 minutes per
      job) and no billed idle time (sleep steps inside run blocks).
-     Each job needs its own timeout; a timeout on another job or
+     Each runner job needs its own timeout; a timeout on another job or
      an individual step does not bound that job's total duration.
      An unbounded job leaves runaway duration to the account
      budget, which is a settings page, not a property of the run.
@@ -134,10 +134,11 @@ def parse_triggers(text):
 
 
 def parse_job_timeouts(text):
-    """Map block-style job IDs to the presence of a direct timeout key."""
+    """Map block-style job IDs to timeout presence; None marks reusable calls."""
     timeouts = {}
     jobs_indent = job_indent = field_indent = None
     current = None
+    pending_timeout = False
     for raw in text.splitlines():
         line = _strip_comment(raw)
         if not line.strip():
@@ -155,13 +156,26 @@ def parse_job_timeouts(text):
             current = key.group(2)
             timeouts[current] = False
             field_indent = None
+            pending_timeout = False
         elif current is not None and ind > job_indent:
             if field_indent is None:
                 field_indent = ind
+            # YAML plain scalars may start on the next non-comment line.
+            # A sibling field ends an empty timeout rather than supplying it.
+            if pending_timeout:
+                if ind > field_indent and timeouts[current] is not None:
+                    timeouts[current] = True
+                pending_timeout = False
             # Nested step/env keys and script text cannot bound the whole job.
-            if (ind == field_indent and key and key.group(2) == "timeout-minutes"
-                    and key.group(3).strip()):
-                timeouts[current] = True
+            if ind == field_indent and key:
+                if key.group(2) == "uses":
+                    # Calls cannot set timeout-minutes; the callee owns its jobs.
+                    timeouts[current] = None
+                elif key.group(2) == "timeout-minutes" and timeouts[current] is not None:
+                    if key.group(3).strip():
+                        timeouts[current] = True
+                    else:
+                        pending_timeout = True
     return timeouts
 
 
@@ -279,7 +293,7 @@ def audit_file(path):
     # --- D: no file-level stop ------------------------------------
     job_timeouts = parse_job_timeouts(text)
     for job, has_timeout in job_timeouts.items():
-        if not has_timeout:
+        if has_timeout is False:
             findings.append(("D", "job '%s' has no timeout-minutes; a stuck or looping job runs to GitHub's 360-minute default" % job))
     if not job_timeouts and "timeout-minutes" not in text:
         # Preserve the file-level fallback when no block-style jobs were found.

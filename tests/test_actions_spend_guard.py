@@ -242,6 +242,54 @@ class JobTimeoutTests(unittest.TestCase):
     def test_both_jobs_have_timeouts(self):
         self.assertEqual(self.d_findings(BOTH_JOBS_COVERED), [])
 
+    def test_reusable_call_does_not_need_a_caller_timeout(self):
+        text = BOTH_JOBS_COVERED + (
+            "  release:\n    uses: ./.github/workflows/release.yml\n"
+        )
+        self.assertEqual(self.d_findings(text), [])
+
+    def test_only_reusable_calls_do_not_trigger_file_fallback(self):
+        text = ("on: workflow_dispatch\njobs:\n"
+                "  release:\n    uses: ./.github/workflows/release.yml\n")
+        self.assertEqual(self.d_findings(text), [])
+
+    def test_reusable_call_cannot_cover_an_unbounded_runner_job(self):
+        text = ONE_JOB_UNCOVERED + (
+            "  release:\n    uses: ./.github/workflows/release.yml\n"
+        )
+        findings = self.d_findings(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("deploy", findings[0])
+
+    def test_step_uses_does_not_exempt_a_runner_job(self):
+        text = ONE_JOB_UNCOVERED.replace(
+            "      - run: echo deploy\n", "      - uses: actions/checkout@v4\n"
+        )
+        self.assertEqual(len(self.d_findings(text)), 1)
+
+    def test_multiline_timeout_value(self):
+        text = BOTH_JOBS_COVERED.replace(
+            "timeout-minutes: 20", "timeout-minutes:\n      20"
+        )
+        self.assertEqual(self.d_findings(text), [])
+
+    def test_multiline_timeout_value_after_comments_and_blank_lines(self):
+        text = BOTH_JOBS_COVERED.replace(
+            "timeout-minutes: 20", "timeout-minutes: # duration\n\n      # minutes\n      20"
+        )
+        self.assertEqual(self.d_findings(text), [])
+
+    def test_empty_timeout_does_not_consume_a_sibling_property(self):
+        text = BOTH_JOBS_COVERED.replace("timeout-minutes: 20", "timeout-minutes:")
+        self.assertEqual(len(self.d_findings(text)), 1)
+
+    def test_empty_timeout_does_not_consume_the_next_job(self):
+        text = BOTH_JOBS_COVERED.replace("timeout-minutes: 10", "timeout-minutes:")
+        text = text.replace("    steps:\n      - run: echo build\n", "")
+        findings = self.d_findings(text)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("build", findings[0])
+
     def test_one_job_cannot_cover_another(self):
         findings = self.d_findings(ONE_JOB_UNCOVERED)
         self.assertEqual(len(findings), 1)

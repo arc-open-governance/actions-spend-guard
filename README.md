@@ -122,9 +122,9 @@ A pull-request workflow with no concurrency grouping starts an independent full 
 
 ### D. No file-level stop
 
-Two facts a workflow file itself controls. A job with no `timeout-minutes` runs to GitHub's default of 360 minutes when it hangs, loops, or waits on something that will never arrive. The checker reports each uncovered job by its ID: a timeout on another job, an individual step, or inside a comment or script does not cover it. And a `sleep` step of thirty seconds or more inside a run block is billed idle time, purchased waiting. Shorter poll sleeps sit below the materiality floor and draw no finding.
+Two facts a workflow file itself controls. A runner job with no `timeout-minutes` runs to GitHub's default of 360 minutes when it hangs, loops, or waits on something that will never arrive. The checker reports each uncovered runner job by its ID: a timeout on another job, an individual step, or inside a comment or script does not cover it. Job-level reusable workflow calls (`uses`) are excluded because they cannot set a caller-side timeout; the called workflow owns its runner jobs' timeouts. And a `sleep` step of thirty seconds or more inside a run block is billed idle time, purchased waiting. Shorter poll sleeps sit below the materiality floor and draw no finding.
 
-Job attribution reads block-style `jobs` mappings by indentation; it does not evaluate YAML anchors, flow mappings or reusable workflow callees. The findings remain structural evidence, not a measurement of actual execution time.
+Job attribution reads block-style `jobs` mappings by indentation, including timeout values continued on the next indented line; it does not evaluate YAML anchors, flow mappings or reusable workflow callees. The findings remain structural evidence, not a measurement of actual execution time.
 
 ## Action reference
 
